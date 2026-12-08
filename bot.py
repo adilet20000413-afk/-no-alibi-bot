@@ -1,10 +1,14 @@
+
 import aiosqlite
+
+from datetime import datetime, timezone
 
 from telegram import (
     Update,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
 )
+
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -14,7 +18,28 @@ from telegram.ext import (
 
 from config import settings
 from database import save_user, get_trial_status
+from subscriptions import check_subscription, get_subscription
 from admin import admin_command, users_command
+
+
+PLAN_NAMES = {
+    "7_days": "7 дней",
+    "14_days": "14 дней",
+    "30_days": "30 дней",
+}
+
+
+def format_date(value):
+    try:
+        date = datetime.fromisoformat(value)
+
+        if date.tzinfo is None:
+            date = date.replace(tzinfo=timezone.utc)
+
+        return date.strftime("%d.%m.%Y %H:%M UTC")
+
+    except (ValueError, TypeError):
+        return "Не определено"
 
 
 def main_menu():
@@ -48,6 +73,9 @@ def main_menu():
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
+
+    if not user:
+        return
 
     await save_user(user.id, user.username)
 
@@ -85,9 +113,7 @@ async def menu_callback(
         )
 
     elif query.data == "archive":
-        async with aiosqlite.connect(
-            settings.database_path
-        ) as db:
+        async with aiosqlite.connect(settings.database_path) as db:
             cursor = await db.execute(
                 "SELECT COUNT(*) FROM archive WHERE user_id = ?",
                 (user_id,)
@@ -103,31 +129,47 @@ async def menu_callback(
         )
 
     elif query.data == "subscription":
-        trial = await get_trial_status(user_id)
+        paid_active = await check_subscription(user_id)
 
-        if trial["active"]:
+        if paid_active:
+            subscription = await get_subscription(user_id)
+            plan, expires_at, status = subscription
+
+            plan_name = PLAN_NAMES.get(plan, plan)
+
             text = (
                 "💎 ВАША ПОДПИСКА\n\n"
-                "Статус: Бесплатный период активен.\n"
-                "Осталось до: "
-                f"{trial['expires_at']}\n\n"
-                "Тарифы:\n"
-                "• 2 дня — бесплатно\n"
-                "• 7 дней — 100 сом\n"
-                "• 14 дней — 200 сом\n"
-                "• 30 дней — 300 сом"
+                "Статус: ✅ Активна\n"
+                f"Тариф: {plan_name}\n"
+                f"Действует до: {format_date(expires_at)}\n\n"
+                "Спасибо, что пользуетесь NO ALIBI!"
             )
+
         else:
-            text = (
-                "💎 ВАША ПОДПИСКА\n\n"
-                "Бесплатный период завершён "
-                "или ещё не активирован.\n\n"
-                "Доступные тарифы:\n"
-                "• 7 дней — 100 сом\n"
-                "• 14 дней — 200 сом\n"
-                "• 30 дней — 300 сом\n\n"
-                "Для продления обратитесь в поддержку."
-            )
+            trial = await get_trial_status(user_id)
+
+            if trial["active"]:
+                text = (
+                    "💎 ВАША ПОДПИСКА\n\n"
+                    "Статус: Бесплатный период активен.\n"
+                    f"Действует до: {format_date(trial['expires_at'])}\n\n"
+                    "Тарифы:\n"
+                    "• 2 дня — бесплатно\n"
+                    "• 7 дней — 100 сом\n"
+                    "• 14 дней — 200 сом\n"
+                    "• 30 дней — 300 сом"
+                )
+
+            else:
+                text = (
+                    "💎 ВАША ПОДПИСКА\n\n"
+                    "Бесплатный период завершён.\n\n"
+                    "Доступные тарифы:\n"
+                    "• 7 дней — 100 сом\n"
+                    "• 14 дней — 200 сом\n"
+                    "• 30 дней — 300 сом\n\n"
+                    "Для продления обратитесь в поддержку."
+                )
 
     elif query.data == "security":
         text = (
