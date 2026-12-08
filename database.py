@@ -1,14 +1,15 @@
-
 import aiosqlite
-from pathlib import Path
-
-DB_PATH = Path("data/no_alibi.db")
+from config import settings
 
 
 async def init_db():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    settings.database_path.parent.mkdir(
+        parents=True, exist_ok=True
+    )
 
-    async with aiosqlite.connect(DB_PATH) as db:
+    async with aiosqlite.connect(
+        settings.database_path
+    ) as db:
 
         await db.execute("""
             CREATE TABLE IF NOT EXISTS users (
@@ -52,8 +53,10 @@ async def init_db():
         await db.commit()
 
 
-async def save_user(user_id: int, username: str = None):
-    async with aiosqlite.connect(DB_PATH) as db:
+async def save_user(user_id, username=None):
+    async with aiosqlite.connect(
+        settings.database_path
+    ) as db:
         await db.execute("""
             INSERT INTO users (user_id, username)
             VALUES (?, ?)
@@ -63,10 +66,13 @@ async def save_user(user_id: int, username: str = None):
         await db.commit()
 
 
-async def get_user(user_id: int):
-    async with aiosqlite.connect(DB_PATH) as db:
+async def get_user(user_id):
+    async with aiosqlite.connect(
+        settings.database_path
+    ) as db:
         async with db.execute(
             "SELECT * FROM users WHERE user_id = ?",
             (user_id,)
         ) as cursor:
             return await cursor.fetchone()
+
