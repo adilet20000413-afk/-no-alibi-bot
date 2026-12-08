@@ -3,7 +3,6 @@ from pathlib import Path
 from dataclasses import dataclass
 from dotenv import load_dotenv
 
-# Load environment variables
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -12,8 +11,6 @@ BASE_DIR = Path(__file__).resolve().parent
 @dataclass(frozen=True)
 class Settings:
     bot_token: str
-    api_id: int
-    api_hash: str
     admin_id: int
 
     database_path: Path
@@ -26,12 +23,7 @@ class Settings:
 
 
 def get_settings() -> Settings:
-    required = [
-        "BOT_TOKEN",
-        "API_ID",
-        "API_HASH",
-        "ADMIN_ID",
-    ]
+    required = ["BOT_TOKEN", "ADMIN_ID"]
 
     missing = [
         key for key in required
@@ -47,14 +39,12 @@ def get_settings() -> Settings:
     try:
         return Settings(
             bot_token=os.environ["BOT_TOKEN"],
-            api_id=int(os.environ["API_ID"]),
-            api_hash=os.environ["API_HASH"],
             admin_id=int(os.environ["ADMIN_ID"]),
 
             database_path=Path(
                 os.getenv(
                     "DATABASE_PATH",
-                    str(BASE_DIR / "data" / "nargiza.db")
+                    str(BASE_DIR / "data" / "no_alibi.db")
                 )
             ),
 
@@ -73,7 +63,7 @@ def get_settings() -> Settings:
 
     except ValueError as error:
         raise RuntimeError(
-            "API_ID and ADMIN_ID must be numbers"
+            "ADMIN_ID должен быть числом"
         ) from error
 
 
