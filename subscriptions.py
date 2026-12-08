@@ -7,10 +7,6 @@ from config import settings
 
 
 PLANS = {
-    "free": {
-        "days": settings.free_days,
-        "price": 0,
-    },
     "7_days": {
         "days": 7,
         "price": settings.price_7_days,
@@ -26,38 +22,51 @@ PLANS = {
 }
 
 
+def current_time():
+    return datetime.now(timezone.utc)
+
+
+def parse_expiry(value):
+    if not value:
+        return None
+
+    try:
+        expiry = datetime.fromisoformat(value)
+
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+
+        return expiry.astimezone(timezone.utc)
+
+    except (ValueError, TypeError):
+        return None
+
+
 async def activate_subscription(user_id: int, plan: str):
     if plan not in PLANS:
         raise ValueError("Unknown subscription plan")
 
     days = PLANS[plan]["days"]
+    now = current_time()
 
-    now = datetime.now(timezone.utc)
-
-    async with aiosqlite.connect(
-        settings.database_path
-    ) as db:
-        async with db.execute(
+    async with aiosqlite.connect(settings.database_path) as db:
+        cursor = await db.execute(
             """
             SELECT expires_at
             FROM subscriptions
             WHERE user_id = ?
             """,
             (user_id,)
-        ) as cursor:
-            row = await cursor.fetchone()
+        )
+        row = await cursor.fetchone()
 
         start = now
 
         if row and row[0]:
-            try:
-                current_expiry = datetime.fromisoformat(row[0])
+            old_expiry = parse_expiry(row[0])
 
-                if current_expiry > now:
-                    start = current_expiry
-
-            except ValueError:
-                pass
+            if old_expiry and old_expiry > now:
+                start = old_expiry
 
         expires_at = start + timedelta(days=days)
 
@@ -76,11 +85,7 @@ async def activate_subscription(user_id: int, plan: str):
                 expires_at = excluded.expires_at,
                 status = 'active'
             """,
-            (
-                user_id,
-                plan,
-                expires_at.isoformat()
-            )
+            (user_id, plan, expires_at.isoformat())
         )
 
         await db.commit()
@@ -89,36 +94,23 @@ async def activate_subscription(user_id: int, plan: str):
 
 
 async def check_subscription(user_id: int) -> bool:
-    async with aiosqlite.connect(
-        settings.database_path
-    ) as db:
-        async with db.execute(
+    async with aiosqlite.connect(settings.database_path) as db:
+        cursor = await db.execute(
             """
             SELECT expires_at, status
             FROM subscriptions
             WHERE user_id = ?
             """,
             (user_id,)
-        ) as cursor:
-            row = await cursor.fetchone()
+        )
+        row = await cursor.fetchone()
 
-    if not row:
-        return False
+        if not row or row[1] != "active":
+            return False
 
-    expires_at, status = row
+        expiry = parse_expiry(row[0])
 
-    if status != "active":
-        return False
-
-    try:
-        expiry = datetime.fromisoformat(expires_at)
-    except (ValueError, TypeError):
-        return False
-
-    if expiry <= datetime.now(timezone.utc):
-        async with aiosqlite.connect(
-            settings.database_path
-        ) as db:
+        if not expiry or expiry <= current_time():
             await db.execute(
                 """
                 UPDATE subscriptions
@@ -128,22 +120,19 @@ async def check_subscription(user_id: int) -> bool:
                 (user_id,)
             )
             await db.commit()
+            return False
 
-        return False
-
-    return True
+        return True
 
 
 async def get_subscription(user_id: int):
-    async with aiosqlite.connect(
-        settings.database_path
-    ) as db:
-        async with db.execute(
+    async with aiosqlite.connect(settings.database_path) as db:
+        cursor = await db.execute(
             """
             SELECT plan, expires_at, status
             FROM subscriptions
             WHERE user_id = ?
             """,
             (user_id,)
-        ) as cursor:
-            return await cursor.fetchone()
+        )
+        return await cursor.fetchone()
